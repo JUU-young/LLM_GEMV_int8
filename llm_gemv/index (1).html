@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyLLM Chat · PYNQ-Z2</title>
+<style>
+  :root {
+    --deep:   #4527A0;   /* 진한 보라 */
+    --deep2:  #5E35B1;
+    --light:  #EDE7F6;   /* 연한 보라 */
+    --light2: #D1C4E9;
+    --bg:     #F6F3FC;
+    --ink:    #2A2140;
+    --dim:    #8a7fa8;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: 'Segoe UI', 'Apple SD Gothic Neo', sans-serif;
+    display: flex; flex-direction: column;
+  }
+
+  /* ---------- 헤더 ---------- */
+  header {
+    background: linear-gradient(135deg, var(--deep) 0%, var(--deep2) 60%, #7E57C2 100%);
+    color: #fff; padding: 14px 18px;
+    display: flex; align-items: center; gap: 12px;
+    box-shadow: 0 2px 10px rgba(69,39,160,.25);
+  }
+  header .logo {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: rgba(255,255,255,.18);
+    display: grid; place-items: center; font-size: 19px;
+  }
+  header h1 { font-size: 1.02rem; font-weight: 700; }
+  header .sub { font-size: .72rem; opacity: .8; }
+  header select {
+    margin-left: auto; background: rgba(255,255,255,.15); color: #fff;
+    border: 1px solid rgba(255,255,255,.35); border-radius: 8px;
+    padding: 6px 8px; font-size: .82rem; outline: none;
+  }
+  header select option { color: var(--ink); }
+
+  /* ---------- 메시지 영역 ---------- */
+  #chat {
+    flex: 1; overflow-y: auto; padding: 18px 14px 8px;
+    display: flex; flex-direction: column; gap: 12px;
+    max-width: 760px; width: 100%; margin: 0 auto;
+  }
+  .msg { display: flex; flex-direction: column; max-width: 82%; }
+  .msg.user      { align-self: flex-end; align-items: flex-end; }
+  .msg.assistant { align-self: flex-start; align-items: flex-start; }
+  .bubble {
+    padding: 10px 14px; border-radius: 16px;
+    line-height: 1.65; font-size: .95rem; white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .user .bubble {
+    background: linear-gradient(135deg, var(--deep2), var(--deep));
+    color: #fff; border-bottom-right-radius: 4px;
+    box-shadow: 0 2px 8px rgba(69,39,160,.28);
+  }
+  .assistant .bubble {
+    background: var(--light); color: var(--ink);
+    border: 1px solid var(--light2); border-bottom-left-radius: 4px;
+  }
+  .meta { font-size: .68rem; color: var(--dim); margin: 4px 6px 0; }
+  .cursor {
+    display: inline-block; width: 8px; height: 1.05em;
+    background: var(--deep2); vertical-align: text-bottom;
+    border-radius: 2px; animation: blink .8s step-end infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .notice {
+    align-self: center; font-size: .75rem; color: var(--dim);
+    background: #fff; border: 1px dashed var(--light2);
+    border-radius: 10px; padding: 6px 12px;
+  }
+
+  /* ---------- 입력 바 ---------- */
+  footer {
+    padding: 10px 14px 14px; background: var(--bg);
+    border-top: 1px solid var(--light2);
+  }
+  .options {
+    max-width: 760px; margin: 0 auto 8px; display: flex; gap: 14px;
+    align-items: center; font-size: .74rem; color: var(--dim); flex-wrap: wrap;
+  }
+  .options label { display: flex; align-items: center; gap: 5px; }
+  .options input[type=number] {
+    width: 58px; border: 1px solid var(--light2); border-radius: 6px;
+    padding: 3px 6px; font-size: .78rem; color: var(--ink); background: #fff;
+  }
+  .options input[type=checkbox] { accent-color: var(--deep2); }
+  .inputrow {
+    max-width: 760px; margin: 0 auto; display: flex; gap: 8px;
+  }
+  #prompt {
+    flex: 1; border: 1.5px solid var(--light2); border-radius: 14px;
+    padding: 11px 14px; font-size: .95rem; background: #fff; color: var(--ink);
+    outline: none; resize: none; max-height: 110px;
+  }
+  #prompt:focus { border-color: var(--deep2); }
+  #send {
+    width: 48px; border: 0; border-radius: 14px; cursor: pointer;
+    background: linear-gradient(135deg, var(--deep2), var(--deep));
+    color: #fff; font-size: 19px;
+    box-shadow: 0 2px 8px rgba(69,39,160,.3);
+  }
+  #send:disabled { background: var(--light2); box-shadow: none; cursor: wait; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">&#128214;</div>
+    <div>
+      <h1>TinyLLM Chat</h1>
+      <div class="sub">PYNQ-Z2 &middot; Zynq-7020 &middot; int8 on-board inference</div>
+    </div>
+    <select id="model"></select>
+  </header>
+
+  <div id="chat">
+    <div class="notice">
+      동화 생성 모델입니다 &mdash; 문장을 보내면 이야기를 이어서 만들어 줍니다.
+      "이어쓰기"를 켜면 직전 이야기에 계속 덧붙입니다.
+    </div>
+  </div>
+
+  <footer>
+    <div class="options">
+      <label><input type="checkbox" id="cont" checked> 이어쓰기 (직전 이야기에 계속)</label>
+      <label>창의성 <input type="number" id="temp" min="0" max="1.5" step="0.1" value="0.6"></label>
+      <label>최대 토큰 <input type="number" id="steps" min="32" max="512" step="16" value="200"></label>
+    </div>
+    <div class="inputrow">
+      <textarea id="prompt" rows="1" placeholder="이야기의 시작을 적어보세요&hellip;"></textarea>
+      <button id="send" title="보내기">&#10148;</button>
+    </div>
+  </footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let es = null, lastStory = "";   // 이어쓰기용 직전 생성 결과
+
+fetch('/models').then(r => r.json()).then(ms => {
+  for (const [k, v] of Object.entries(ms)) {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = v.label; o.dataset.ph = v.placeholder;
+    $('model').appendChild(o);
+  }
+  $('prompt').placeholder = $('model').selectedOptions[0].dataset.ph + " …";
+});
+$('model').addEventListener('change', () => {
+  lastStory = "";
+  $('prompt').placeholder = $('model').selectedOptions[0].dataset.ph + " …";
+});
+
+function addMsg(role, text) {
+  const m = document.createElement('div');
+  m.className = 'msg ' + role;
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.textContent = text;
+  m.appendChild(b);
+  $('chat').appendChild(m);
+  $('chat').scrollTop = $('chat').scrollHeight;
+  return m;
+}
+
+function send() {
+  const text = $('prompt').value.trim();
+  if (!text || es) return;
+  $('prompt').value = '';
+  autosize();
+  addMsg('user', text);
+
+  // 이어쓰기: (직전 이야기 끝부분 + 새 입력)을 프롬프트로
+  let full = text;
+  if ($('cont').checked && lastStory) {
+    const ctx = lastStory.slice(-600);            // 컨텍스트 512토큰 보호
+    full = ctx + " " + text;
+  }
+
+  const m = addMsg('assistant', '');
+  const b = m.querySelector('.bubble');
+  const cur = document.createElement('span');
+  cur.className = 'cursor';
+  b.appendChild(cur);
+  $('send').disabled = true;
+  const t0 = performance.now();
+  let out = "";
+
+  const q = new URLSearchParams({
+    model: $('model').value, prompt: full,
+    temp: $('temp').value, steps: $('steps').value });
+  es = new EventSource('/generate?' + q);
+
+  es.addEventListener('tok', e => {
+    const ch = JSON.parse(e.data);
+    out += ch;
+    cur.insertAdjacentText('beforebegin', ch);
+    $('chat').scrollTop = $('chat').scrollHeight;
+  });
+  es.addEventListener('stats', e => {
+    const toks = parseFloat(JSON.parse(e.data));
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${toks.toFixed(2)} tok/s · ${secs}s · PYNQ-Z2`;
+    m.appendChild(meta);
+  });
+  es.addEventListener('error', e => {
+    if (e.data) cur.insertAdjacentText('beforebegin', '⚠ ' + JSON.parse(e.data));
+  });
+  es.addEventListener('done', () => finish());
+  es.onerror = () => finish();
+
+  function finish() {
+    cur.remove();
+    if (es) { es.close(); es = null; }
+    $('send').disabled = false;
+    lastStory = out || lastStory;
+    $('chat').scrollTop = $('chat').scrollHeight;
+    $('prompt').focus();
+  }
+}
+
+$('send').addEventListener('click', send);
+$('prompt').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+});
+function autosize() {
+  const p = $('prompt');
+  p.style.height = 'auto';
+  p.style.height = Math.min(p.scrollHeight, 110) + 'px';
+}
+$('prompt').addEventListener('input', autosize);
+</script>
+</body>
+</html>
